@@ -78,6 +78,12 @@ class PODEM:
         self.deepgate_checkpoint_path = deepgate_checkpoint_path
         self.pending_propagation_step_idx = None
         self.pending_backtrace_step_idx = None
+        self.debug_rl_frontier = True
+
+    def _format_gate_list(self, gates):
+        if not gates:
+            return "[]"
+        return "[" + ", ".join(gate.outputpin for gate in gates) + "]"
 
     def init_rl_agent(self):
         from .DeepGateBridge import load_aligned_gate_embeddings
@@ -616,7 +622,24 @@ class PODEM:
         elif value == D_Value.ONE:
             return D_Value.ZERO
 
-    def get_objective(self, use_rl=False):
+    def get_descendant_frontiers(self, source_gate):
+        """
+        Return the current D-frontier gates that lie strictly in the fanout cone
+        of the selected propagation gate.
+        """
+        descendant_ids = set()
+        stack = list(source_gate.output_gates)
+
+        while stack:
+            gate = stack.pop()
+            if gate.id in descendant_ids:
+                continue
+            descendant_ids.add(gate.id)
+            stack.extend(gate.output_gates)
+
+        return [gate for gate in self.D_Frontier if gate.id in descendant_ids]
+
+    def get_objective(self, use_rl=False, allowed_frontiers=None):
         """
         This method determines the objective gate and its value based on the current state of the circuit.
 
@@ -638,28 +661,46 @@ class PODEM:
                 self.fault_gate.value == D_Value.ONE
                 or self.fault_gate.value == D_Value.ZERO
             ):
-                return None, None
+                return None, None, None
 
             # Return the fault gate and its opposite value
-            return self.fault_gate, self.oppositeVal(self.fault_value)
+            return self.fault_gate, self.oppositeVal(self.fault_value), None
 
         else:
 
             # Generate the D frontier
             self.generate_d_frontier()
+
+            candidate_frontiers = self.D_Frontier
+            if allowed_frontiers is not None:
+                allowed_ids = {gate.id for gate in allowed_frontiers}
+                candidate_frontiers = [
+                    gate for gate in self.D_Frontier if gate.id in allowed_ids
+                ]
+
+            if use_rl and self.debug_rl_frontier:
+                print(
+                    "[RL][frontier] "
+                    f"all={self._format_gate_list(self.D_Frontier)} "
+                    f"allowed={self._format_gate_list(candidate_frontiers)}"
+                )
+
             # If the D frontier is empty, return None
             # (there is no way to uncover the fault)
-            if len(self.D_Frontier) == 0:
-                return None, None
+            if len(candidate_frontiers) == 0:
+                return None, None, None
 
             # Find the gate in the D frontier with the smallest CCb value
-            if use_rl and len(self.D_Frontier) > 1:
-                g = self.rl_agent.select_propagation_action(self.D_Frontier)
+            if use_rl and len(candidate_frontiers) > 1:
+                g = self.rl_agent.select_propagation_action(candidate_frontiers)
                 self.pending_propagation_step_idx = self.rl_agent.last_selected_step_idx
                 self.rl_agent.add_reward(self.rl_step_penalty)
             else:
-                g = min(self.D_Frontier, key=lambda gate: gate.CCb)
+                g = min(candidate_frontiers, key=lambda gate: gate.CCb)
                 self.pending_propagation_step_idx = None
+
+            if use_rl and self.debug_rl_frontier:
+                print(f"[RL][frontier] selected={g.outputpin}")
 
             objective_gate = None
             objective_value = None
@@ -671,8 +712,8 @@ class PODEM:
 
                     break
 
-        # Return the objective gate and its value
-        return objective_gate, objective_value
+        # Return the objective gate, its value, and the selected propagation gate
+        return objective_gate, objective_value, g
 
     def check_imply_gate(self, gate, value):
 
@@ -758,7 +799,7 @@ class PODEM:
 
         return target_gate, target_value
 
-    def advanced_PODEM(self, use_rl=False):
+    def advanced_PODEM(self, use_rl=False, allowed_frontiers=None):
         """
         Recursively attempts to find a test vector that satisfies all the primary outputs of the circuit.
 
@@ -771,7 +812,11 @@ class PODEM:
             return True
 
         # Get the objective gate and its value
-        objective_gate, objective_value = self.get_objective(use_rl=use_rl)
+        (
+            objective_gate,
+            objective_value,
+            selected_frontier_gate,
+        ) = self.get_objective(use_rl=use_rl, allowed_frontiers=allowed_frontiers)
 
         # If no objective gate is found, return False
         # It is not possible to find a test vector that uncovers the fault
@@ -794,6 +839,8 @@ class PODEM:
         # Imply the value to the target primary input
         self.imply(target_PI)
 
+        next_allowed_frontiers = None
+
         if use_rl and self.rl_agent is not None and self.pending_propagation_step_idx is not None:
             self.generate_d_frontier()
             if self.check_error_at_primary_outputs():
@@ -811,10 +858,34 @@ class PODEM:
                     self.pending_propagation_step_idx,
                     self.rl_propagation_blocked_penalty,
                 )
+            if use_rl and selected_frontier_gate is not None:
+                next_allowed_frontiers = self.get_descendant_frontiers(
+                    selected_frontier_gate
+                )
+                if self.debug_rl_frontier:
+                    print(
+                        "[RL][frontier] "
+                        f"next_from={selected_frontier_gate.outputpin} "
+                        f"descendants={self._format_gate_list(next_allowed_frontiers)}"
+                    )
             self.pending_propagation_step_idx = None
+        elif use_rl and selected_frontier_gate is not None:
+            self.generate_d_frontier()
+            next_allowed_frontiers = self.get_descendant_frontiers(
+                selected_frontier_gate
+            )
+            if self.debug_rl_frontier:
+                print(
+                    "[RL][frontier] "
+                    f"next_from={selected_frontier_gate.outputpin} "
+                    f"descendants={self._format_gate_list(next_allowed_frontiers)}"
+                )
 
         # Recursively call advanced_PODEM
-        if self.advanced_PODEM(use_rl=use_rl):
+        if self.advanced_PODEM(
+            use_rl=use_rl,
+            allowed_frontiers=next_allowed_frontiers,
+        ):
             return True
 
         # Count one backtrack when PODEM flips the current PI assignment
@@ -829,7 +900,10 @@ class PODEM:
         target_PI.value = target_PI_value
         self.imply(target_PI)
 
-        if self.advanced_PODEM(use_rl=use_rl):
+        if use_rl and self.debug_rl_frontier:
+            print("[RL][frontier] backtrack_reset=all_frontiers")
+
+        if self.advanced_PODEM(use_rl=use_rl, allowed_frontiers=None):
             return True
 
         target_PI.value = D_Value.X
