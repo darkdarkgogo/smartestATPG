@@ -639,6 +639,35 @@ class PODEM:
 
         return [gate for gate in self.D_Frontier if gate.id in descendant_ids]
 
+    def get_xor_propagation_objective(self, gate):
+        """
+        Build a propagation objective for XOR/XNOR gates in an Atalanta-like
+        single-objective form.
+
+        This keeps the current PODEM interface (one objective at a time), but
+        stops treating XOR/XNOR like AND/OR-style non-controlling-value gates.
+        """
+        x_inputs = [input_gate for input_gate in gate.input_gates if input_gate.value == D_Value.X]
+        if not x_inputs:
+            return None, None
+
+        known_one_parity = 0
+        for input_gate in gate.input_gates:
+            if input_gate.value == D_Value.ONE:
+                known_one_parity ^= 1
+            elif input_gate.value == D_Value.D:
+                known_one_parity ^= 1
+
+        # Canonical propagation target:
+        # XOR  -> even side-input parity
+        # XNOR -> odd side-input parity
+        target_parity = 0 if gate.type == "XOR" else 1
+        objective_value = (
+            D_Value.ZERO if known_one_parity == target_parity else D_Value.ONE
+        )
+        objective_gate = x_inputs[0]
+        return objective_gate, objective_value
+
     def get_objective(self, use_rl=False, allowed_frontiers=None):
         """
         This method determines the objective gate and its value based on the current state of the circuit.
@@ -704,13 +733,15 @@ class PODEM:
 
             objective_gate = None
             objective_value = None
-            # Find the first input gate with X value
-            for input_gate in g.input_gates:
-                if input_gate.value == D_Value.X:
-                    objective_gate = input_gate
-                    objective_value = g.non_controlling_value
-
-                    break
+            if g.type in {"XOR", "XNOR"}:
+                objective_gate, objective_value = self.get_xor_propagation_objective(g)
+            else:
+                # Find the first input gate with X value
+                for input_gate in g.input_gates:
+                    if input_gate.value == D_Value.X:
+                        objective_gate = input_gate
+                        objective_value = g.non_controlling_value
+                        break
 
         # Return the objective gate, its value, and the selected propagation gate
         return objective_gate, objective_value, g
