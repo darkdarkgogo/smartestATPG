@@ -622,13 +622,30 @@ class PODEM:
         elif value == D_Value.ONE:
             return D_Value.ZERO
 
-    def get_direct_fanout_frontiers(self, source_gate):
+    def get_next_branch_frontiers(self, source_gate):
         """
-        Return the current D-frontier gates that are direct fanout gates of the
-        selected propagation gate.
+        Follow only the currently propagated D/D' branch forward.
+
+        - D/D' gates keep the propagation alive, so continue through them.
+        - X gates become the next propagation boundary, so collect them.
+        - 0/1 gates block propagation on that branch, so stop there.
         """
-        direct_ids = {gate.id for gate in source_gate.output_gates}
-        return [gate for gate in self.D_Frontier if gate.id in direct_ids]
+        next_frontiers = []
+        visited = set()
+        stack = list(source_gate.output_gates)
+
+        while stack:
+            gate = stack.pop()
+            if gate.id in visited:
+                continue
+            visited.add(gate.id)
+
+            if gate.value == D_Value.D or gate.value == D_Value.D_PRIME:
+                stack.extend(gate.output_gates)
+            elif gate.value == D_Value.X:
+                next_frontiers.append(gate)
+
+        return next_frontiers
 
     def get_xor_propagation_objective(self, gate):
         """
@@ -912,26 +929,26 @@ class PODEM:
                     self.rl_propagation_blocked_penalty,
                 )
             if use_rl and selected_frontier_gate is not None:
-                next_allowed_frontiers = self.get_direct_fanout_frontiers(
+                next_allowed_frontiers = self.get_next_branch_frontiers(
                     selected_frontier_gate
                 )
                 if self.debug_rl_frontier:
                     print(
                         "[RL][frontier] "
                         f"next_from={selected_frontier_gate.outputpin} "
-                        f"direct_fanout={self._format_gate_list(next_allowed_frontiers)}"
+                        f"next_branch={self._format_gate_list(next_allowed_frontiers)}"
                     )
             self.pending_propagation_step_idx = None
         elif use_rl and selected_frontier_gate is not None:
             self.generate_d_frontier()
-            next_allowed_frontiers = self.get_direct_fanout_frontiers(
+            next_allowed_frontiers = self.get_next_branch_frontiers(
                 selected_frontier_gate
             )
             if self.debug_rl_frontier:
                 print(
                     "[RL][frontier] "
                     f"next_from={selected_frontier_gate.outputpin} "
-                    f"direct_fanout={self._format_gate_list(next_allowed_frontiers)}"
+                    f"next_branch={self._format_gate_list(next_allowed_frontiers)}"
                 )
 
         # Recursively call advanced_PODEM
