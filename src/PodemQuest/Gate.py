@@ -218,52 +218,40 @@ class Gate:
 
     def evaluate_xor(self):
         """
-        Evaluates the value of an XOR gate based on its input_gates.
-
-        This function checks the input_gates of an XOR gate and determines the value based on the following rules:
-        - If any input is X, the value is X.
-        - If the count of D and D_PRIME are not equal, the value is determined based on the count of ONE and ZERO.
-        - If the count of D and D_PRIME are equal, the value is determined based on the count of ONE and ZERO and the greater count.
+        Evaluates a 2-input XOR gate under D-algebra.
 
         Returns:
-            D_Value: The value value of the XOR gate.
+            D_Value: The value of the XOR gate.
         """
-        temp_input_gates = []
-        for g in self.input_gates:
-            temp_input_gates.append(g.value)
-        # Count the occurrences of D and D_PRIME
-        d_count = temp_input_gates.count(D_Value.D)
-        d_prime_count = temp_input_gates.count(D_Value.D_PRIME)
+        if len(self.input_gates) != 2:
+            raise ValueError("evaluate_xor only supports 2-input XOR gates.")
 
-        # Count the occurrences of ONE and ZERO
-        one_count = temp_input_gates.count(D_Value.ONE)
-        zero_count = temp_input_gates.count(D_Value.ZERO)
+        left = self.input_gates[0].value
+        right = self.input_gates[1].value
 
-        # Count the occurrences of X
-        x_count = temp_input_gates.count(D_Value.X)
-
-        # If any input is X, the value is X
-        if x_count > 0:
+        if left == D_Value.X or right == D_Value.X:
             return D_Value.X
 
-        # If the count of D and D_PRIME are not equal, the value is determined based on the count of ONE and ZERO
-        if d_count % 2 != d_prime_count % 2:
-            if one_count % 2 == 0:
-                return D_Value.ZERO
-            else:
-                return D_Value.ONE
-        else:
-            # If the count of D and D_PRIME are equal, the value is determined based on the count of ONE and ZERO and the greater count
-            if one_count % 2 == 0:
-                if d_count > d_prime_count:
-                    return D_Value.D
-                else:
-                    return D_Value.D_PRIME
-            else:
-                if d_count > d_prime_count:
-                    return D_Value.D_PRIME
-                else:
-                    return D_Value.D
+        xor_truth_table = {
+            (D_Value.ZERO, D_Value.ZERO): D_Value.ZERO,
+            (D_Value.ZERO, D_Value.ONE): D_Value.ONE,
+            (D_Value.ZERO, D_Value.D): D_Value.D,
+            (D_Value.ZERO, D_Value.D_PRIME): D_Value.D_PRIME,
+            (D_Value.ONE, D_Value.ZERO): D_Value.ONE,
+            (D_Value.ONE, D_Value.ONE): D_Value.ZERO,
+            (D_Value.ONE, D_Value.D): D_Value.D_PRIME,
+            (D_Value.ONE, D_Value.D_PRIME): D_Value.D,
+            (D_Value.D, D_Value.ZERO): D_Value.D,
+            (D_Value.D, D_Value.ONE): D_Value.D_PRIME,
+            (D_Value.D, D_Value.D): D_Value.ZERO,
+            (D_Value.D, D_Value.D_PRIME): D_Value.ONE,
+            (D_Value.D_PRIME, D_Value.ZERO): D_Value.D_PRIME,
+            (D_Value.D_PRIME, D_Value.ONE): D_Value.D,
+            (D_Value.D_PRIME, D_Value.D): D_Value.ONE,
+            (D_Value.D_PRIME, D_Value.D_PRIME): D_Value.ZERO,
+        }
+
+        return xor_truth_table[(left, right)]
 
     def evaluate_not(self):
         """
@@ -354,22 +342,22 @@ class Gate:
 
     def evaluate_xnor(self):
         """
-        Evaluates the value of an XNOR gate based on its input_gates.
-
-        This function creates an XOR gate and evaluates its value. Then, it creates a NOT gate for the XOR gate's value.
+        Evaluates a 2-input XNOR gate under D-algebra.
 
         Returns:
-            The value value of the XNOR gate.
+            D_Value: The value of the XNOR gate.
         """
-        # Create an XOR gate
-        xor_gate = Gate("XOR", "XOR", self.input_gates, None)  # Create an XOR gate
-        xor_gate.evaluate()  # Evaluate the XOR gate
+        xor_value = self.evaluate_xor()
 
-        # Create a NOT gate for the XOR gate's value
-        not_gate = Gate("NOT", "NOT", [xor_gate], None)  # Create a NOT gate
-        not_gate.evaluate()  # Evaluate the NOT gate
+        xnor_truth_table = {
+            D_Value.ZERO: D_Value.ONE,
+            D_Value.ONE: D_Value.ZERO,
+            D_Value.D: D_Value.D_PRIME,
+            D_Value.D_PRIME: D_Value.D,
+            D_Value.X: D_Value.X,
+        }
 
-        return not_gate.value  # Return the value of the NOT gate
+        return xnor_truth_table[xor_value]
 
     def calculate_CC0(self):
         res = 0

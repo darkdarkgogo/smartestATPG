@@ -622,51 +622,62 @@ class PODEM:
         elif value == D_Value.ONE:
             return D_Value.ZERO
 
-    def get_descendant_frontiers(self, source_gate):
+    def get_direct_fanout_frontiers(self, source_gate):
         """
-        Return the current D-frontier gates that lie strictly in the fanout cone
-        of the selected propagation gate.
+        Return the current D-frontier gates that are direct fanout gates of the
+        selected propagation gate.
         """
-        descendant_ids = set()
-        stack = list(source_gate.output_gates)
-
-        while stack:
-            gate = stack.pop()
-            if gate.id in descendant_ids:
-                continue
-            descendant_ids.add(gate.id)
-            stack.extend(gate.output_gates)
-
-        return [gate for gate in self.D_Frontier if gate.id in descendant_ids]
+        direct_ids = {gate.id for gate in source_gate.output_gates}
+        return [gate for gate in self.D_Frontier if gate.id in direct_ids]
 
     def get_xor_propagation_objective(self, gate):
         """
-        Build a propagation objective for XOR/XNOR gates in an Atalanta-like
-        single-objective form.
+        Build a propagation objective for XOR/XNOR gates.
 
-        This keeps the current PODEM interface (one objective at a time), but
-        stops treating XOR/XNOR like AND/OR-style non-controlling-value gates.
+        For 2-input XOR/XNOR propagation we use a fixed heuristic on the
+        off-path input: try 0 first, then rely on the normal PI backtrack
+        path to try 1 if needed.
         """
         x_inputs = [input_gate for input_gate in gate.input_gates if input_gate.value == D_Value.X]
         if not x_inputs:
             return None, None
+        return x_inputs[0], D_Value.ZERO
 
-        known_one_parity = 0
+    def _is_one_like_value(self, value):
+        return value == D_Value.ONE or value == D_Value.D
+
+    def get_xor_xnor_backtrace_choice(self, gate, objective_value):
+        """
+        Choose the next backtrace input/value for a 2-input XOR/XNOR gate.
+
+        Heuristic:
+        - if the sibling input is known, derive the current X input directly
+        - if the sibling input is still X, try the first canonical assignment
+          and let normal PI backtrack explore the alternate assignment later
+        """
+        candidate_gates = [input_gate for input_gate in gate.input_gates if input_gate.value == D_Value.X]
+        if not candidate_gates:
+            return None, None
+
+        current_gate = candidate_gates[0]
+        sibling_gate = None
         for input_gate in gate.input_gates:
-            if input_gate.value == D_Value.ONE:
-                known_one_parity ^= 1
-            elif input_gate.value == D_Value.D:
-                known_one_parity ^= 1
+            if input_gate.id != current_gate.id:
+                sibling_gate = input_gate
+                break
 
-        # Canonical propagation target:
-        # XOR  -> even side-input parity
-        # XNOR -> odd side-input parity
-        target_parity = 0 if gate.type == "XOR" else 1
-        objective_value = (
-            D_Value.ZERO if known_one_parity == target_parity else D_Value.ONE
-        )
-        objective_gate = x_inputs[0]
-        return objective_gate, objective_value
+        if sibling_gate is not None and sibling_gate.value != D_Value.X:
+            sibling_is_one_like = self._is_one_like_value(sibling_gate.value)
+            if gate.type == "XOR":
+                if sibling_is_one_like:
+                    return current_gate, self.oppositeVal(objective_value)
+                return current_gate, objective_value
+            if gate.type == "XNOR":
+                if sibling_is_one_like:
+                    return current_gate, objective_value
+                return current_gate, self.oppositeVal(objective_value)
+
+        return current_gate, objective_value
 
     def get_objective(self, use_rl=False, allowed_frontiers=None):
         """
@@ -785,7 +796,11 @@ class PODEM:
             if target_PI.inversion_parity:
                 target_PI_value = self.oppositeVal(target_PI_value)
 
-            if self.check_imply_gate(target_PI, target_PI_value):
+            if target_PI.type in {"XOR", "XNOR"} and len(target_PI.input_gates) == 2:
+                target_PI, target_PI_value = self.get_xor_xnor_backtrace_choice(
+                    target_PI, target_PI_value
+                )
+            elif self.check_imply_gate(target_PI, target_PI_value):
                 target_PI = self.get_hardest_to_satisfy_gate(
                     objective_gate, objective_value
                 )
@@ -814,19 +829,26 @@ class PODEM:
             if target_gate.inversion_parity:
                 target_value = self.oppositeVal(target_value)
 
-            candidate_gates = [
-                gate for gate in target_gate.input_gates if gate.value == D_Value.X
-            ]
-            if not candidate_gates:
-                break
-            if len(candidate_gates) == 1:
-                target_gate = candidate_gates[0]
-            else:
-                target_gate = self.rl_agent.select_backtrace_action(
-                    target_gate, candidate_gates
+            if target_gate.type in {"XOR", "XNOR"} and len(target_gate.input_gates) == 2:
+                target_gate, target_value = self.get_xor_xnor_backtrace_choice(
+                    target_gate, target_value
                 )
-                self.pending_backtrace_step_idx = self.rl_agent.last_selected_step_idx
-                self.rl_agent.add_reward(self.rl_step_penalty)
+                if target_gate is None:
+                    break
+            else:
+                candidate_gates = [
+                    gate for gate in target_gate.input_gates if gate.value == D_Value.X
+                ]
+                if not candidate_gates:
+                    break
+                if len(candidate_gates) == 1:
+                    target_gate = candidate_gates[0]
+                else:
+                    target_gate = self.rl_agent.select_backtrace_action(
+                        target_gate, candidate_gates
+                    )
+                    self.pending_backtrace_step_idx = self.rl_agent.last_selected_step_idx
+                    self.rl_agent.add_reward(self.rl_step_penalty)
 
         return target_gate, target_value
 
@@ -890,26 +912,26 @@ class PODEM:
                     self.rl_propagation_blocked_penalty,
                 )
             if use_rl and selected_frontier_gate is not None:
-                next_allowed_frontiers = self.get_descendant_frontiers(
+                next_allowed_frontiers = self.get_direct_fanout_frontiers(
                     selected_frontier_gate
                 )
                 if self.debug_rl_frontier:
                     print(
                         "[RL][frontier] "
                         f"next_from={selected_frontier_gate.outputpin} "
-                        f"descendants={self._format_gate_list(next_allowed_frontiers)}"
+                        f"direct_fanout={self._format_gate_list(next_allowed_frontiers)}"
                     )
             self.pending_propagation_step_idx = None
         elif use_rl and selected_frontier_gate is not None:
             self.generate_d_frontier()
-            next_allowed_frontiers = self.get_descendant_frontiers(
+            next_allowed_frontiers = self.get_direct_fanout_frontiers(
                 selected_frontier_gate
             )
             if self.debug_rl_frontier:
                 print(
                     "[RL][frontier] "
                     f"next_from={selected_frontier_gate.outputpin} "
-                    f"descendants={self._format_gate_list(next_allowed_frontiers)}"
+                    f"direct_fanout={self._format_gate_list(next_allowed_frontiers)}"
                 )
 
         # Recursively call advanced_PODEM
