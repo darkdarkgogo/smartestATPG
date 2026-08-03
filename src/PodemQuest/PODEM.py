@@ -624,12 +624,15 @@ class PODEM:
 
     def get_next_branch_frontiers(self, source_gate):
         """
-        Follow only the currently propagated D/D' branch forward.
+        Determine the next allowed propagation frontier set after an imply.
 
-        - D/D' gates keep the propagation alive, so continue through them.
-        - X gates become the next propagation boundary, so collect them.
-        - 0/1 gates block propagation on that branch, so stop there.
+        - If the selected gate is still in the D-frontier, keep selecting it.
+        - Otherwise, follow only the propagated D/D' branches forward.
+        - The first X gate on each live branch becomes the next frontier.
         """
+        if source_gate in self.D_Frontier:
+            return [source_gate]
+
         next_frontiers = []
         visited = set()
         stack = list(source_gate.output_gates)
