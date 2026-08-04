@@ -634,6 +634,8 @@ class PODEM:
         - Otherwise, follow only the propagated D/D' branches forward.
         - The first X gate on each live branch becomes the next frontier.
         """
+        if source_gate is None:
+            return None
         if source_gate in self.D_Frontier:
             return [source_gate]
 
