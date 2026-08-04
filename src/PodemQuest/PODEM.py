@@ -78,6 +78,7 @@ class PODEM:
         self.deepgate_checkpoint_path = deepgate_checkpoint_path
         self.pending_propagation_step_idx = None
         self.pending_backtrace_step_idx = None
+        self.active_backtrace_path = {}
         self.debug_rl_frontier = True
 
     def _format_gate_list(self, gates):
@@ -149,6 +150,7 @@ class PODEM:
             for idx, fault in enumerate(self.circuit.faults):
                 self.current_fault_backtracks = 0
                 self.current_fault_backtrace_steps = 0
+                self.active_backtrace_path = {}
                 print(
                     f"[PODEM] >>> Fault {idx + 1}/{total_faults}: "
                     f"{self.format_fault(fault)}"
@@ -211,6 +213,8 @@ class PODEM:
                 else:
                     self.failures += 1
                     print("[PODEM] Fault not detected.")
+
+                self.active_backtrace_path = {}
 
                 # Print progress bar for every 5% completion
                 print(
@@ -856,19 +860,38 @@ class PODEM:
                 if target_gate is None:
                     break
             else:
+                decision_gate = target_gate
                 candidate_gates = [
                     gate for gate in target_gate.input_gates if gate.value == D_Value.X
                 ]
                 if not candidate_gates:
+                    self.active_backtrace_path.pop(decision_gate.outputpin, None)
                     break
-                if len(candidate_gates) == 1:
+
+                preferred_input_pin = self.active_backtrace_path.get(
+                    decision_gate.outputpin
+                )
+                chosen_gate = None
+                if preferred_input_pin is not None:
+                    for gate in candidate_gates:
+                        if gate.outputpin == preferred_input_pin:
+                            chosen_gate = gate
+                            break
+                    if chosen_gate is None:
+                        self.active_backtrace_path.pop(decision_gate.outputpin, None)
+
+                if chosen_gate is not None:
+                    target_gate = chosen_gate
+                elif len(candidate_gates) == 1:
                     target_gate = candidate_gates[0]
                 else:
                     target_gate = self.rl_agent.select_backtrace_action(
-                        target_gate, candidate_gates
+                        decision_gate, candidate_gates
                     )
                     self.pending_backtrace_step_idx = self.rl_agent.last_selected_step_idx
                     self.rl_agent.add_reward(self.rl_step_penalty)
+
+                self.active_backtrace_path[decision_gate.outputpin] = target_gate.outputpin
 
         return target_gate, target_value
 
@@ -911,6 +934,9 @@ class PODEM:
 
         # Imply the value to the target primary input
         self.imply(target_PI)
+
+        if use_rl and objective_gate is not None and objective_gate.value != D_Value.X:
+            self.active_backtrace_path.pop(objective_gate.outputpin, None)
 
         next_allowed_frontiers = None
 
@@ -976,7 +1002,11 @@ class PODEM:
         if use_rl and self.debug_rl_frontier:
             print("[RL][frontier] backtrack_reset=all_frontiers")
 
-        if self.advanced_PODEM(use_rl=use_rl, allowed_frontiers=None):
+        self.generate_d_frontier()
+        next_allowed_frontiers = self.get_next_branch_frontiers(
+            selected_frontier_gate
+        )
+        if self.advanced_PODEM(use_rl=use_rl, allowed_frontiers=next_allowed_frontiers):
             return True
 
         target_PI.value = D_Value.X
