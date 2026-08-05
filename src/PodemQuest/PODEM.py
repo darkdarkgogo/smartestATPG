@@ -81,7 +81,7 @@ class PODEM:
         self.active_backtrace_path = {}
         self.debug_rl_frontier = True
         self.debug_backtrack = True
-
+        self.debug_backtrace = True
     def _format_gate_list(self, gates):
         if not gates:
             return "[]"
@@ -783,6 +783,8 @@ class PODEM:
             else:
                 # Find the first input gate with X value
                 for input_gate in g.input_gates:
+                    if self.debug_rl_frontier:
+                        print("input_gate.outputpin", input_gate.outputpin)    
                     if input_gate.value == D_Value.X:
                         objective_gate = input_gate
                         objective_value = g.non_controlling_value
@@ -860,6 +862,9 @@ class PODEM:
             self.current_fault_backtrace_steps += 1
             self.total_backtrace_steps += 1
 
+            if self.debug_backtrace:
+                print("backtracegate, val", target_gate.outputpin, target_gate.value)
+
             if target_gate.inversion_parity:
                 target_value = self.oppositeVal(target_value)
 
@@ -883,6 +888,8 @@ class PODEM:
                 )
                 chosen_gate = None
                 if preferred_input_pin is not None:
+                    if self.debug_backtrace:
+                        print("preferred input", preferred_input_pin)
                     for gate in candidate_gates:
                         if gate.outputpin == preferred_input_pin:
                             chosen_gate = gate
@@ -954,7 +961,7 @@ class PODEM:
         self.imply(target_PI)
         if self.debug_backtrack:
             print("target_PI, target_PI.val", target_PI.outputpin, target_PI.value)
-            
+
         if (
             use_backtrace_rl
             and objective_gate is not None
