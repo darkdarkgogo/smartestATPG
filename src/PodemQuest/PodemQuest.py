@@ -57,7 +57,7 @@ def main():
         "--algorithm",
         type=str,
         default="advanced",
-        choices=["basic", "advanced", "rl"],
+        choices=["basic", "advanced", "backtrace_rl", "propagate_rl", "both_rl"],
         help="Select the PODEM search policy.",
     )
     parser.add_argument(

@@ -80,6 +80,7 @@ class PODEM:
         self.pending_backtrace_step_idx = None
         self.active_backtrace_path = {}
         self.debug_rl_frontier = True
+        self.debug_backtrack = True
 
     def _format_gate_list(self, gates):
         if not gates:
@@ -135,16 +136,20 @@ class PODEM:
                 # else:
                 #    print("Fault: ", fault)
                 #    print("test vector: NOT FOUND ")
-        elif algorithm in {"advanced", "rl"}:
-            use_rl = algorithm == "rl"
-            if use_rl and self.rl_agent is None:
+        elif algorithm in {"advanced", "backtrace_rl", "propagate_rl", "both_rl"}:
+            use_backtrace_rl = algorithm in {"backtrace_rl", "both_rl"}
+            use_propagate_rl = algorithm in {"propagate_rl", "both_rl"}
+            use_any_rl = use_backtrace_rl or use_propagate_rl
+            if use_any_rl and self.rl_agent is None:
                 self.init_rl_agent()
             test_vectors = []  # Initialize an empty list to store the test vectors
             total_faults = len(self.circuit.faults)  # Total number of faults to process
             progress_threshold = max(1, total_faults // 20)  # Every 5% of total faults
             print(
                 f"[PODEM] Starting {algorithm} mode: "
-                f"total_faults={total_faults} use_rl={use_rl}"
+                f"total_faults={total_faults} "
+                f"backtrace_rl={use_backtrace_rl} "
+                f"propagate_rl={use_propagate_rl}"
             )
 
             for idx, fault in enumerate(self.circuit.faults):
@@ -166,10 +171,13 @@ class PODEM:
                     self.fault_gate.fault_value = D_Value.ONE
 
                 self.init_PODEM()
-                ret = self.advanced_PODEM(use_rl=use_rl)
+                ret = self.advanced_PODEM(
+                    use_backtrace_rl=use_backtrace_rl,
+                    use_propagate_rl=use_propagate_rl,
+                )
                 self.fault_gate.faulty = False
                 rl_update_metrics = None
-                if use_rl:
+                if use_any_rl:
                     final_reward = (
                         self.rl_success_reward if ret else self.rl_failure_reward
                     ) - 0.05 * self.current_fault_backtracks
@@ -240,7 +248,7 @@ class PODEM:
             with open(self.output_file, "w") as f:
                 f.write(header_pin_names + "\n")
                 f.writelines(test_vectors)
-            if use_rl and self.rl_checkpoint_path:
+            if use_any_rl and self.rl_checkpoint_path:
                 self.rl_agent.save(self.rl_checkpoint_path)
             print(
                 f"[PODEM] Finished {algorithm} mode: "
@@ -705,7 +713,7 @@ class PODEM:
 
         return current_gate, objective_value
 
-    def get_objective(self, use_rl=False, allowed_frontiers=None):
+    def get_objective(self, use_propagate_rl=False, allowed_frontiers=None):
         """
         This method determines the objective gate and its value based on the current state of the circuit.
 
@@ -744,7 +752,7 @@ class PODEM:
                     gate for gate in self.D_Frontier if gate.id in allowed_ids
                 ]
 
-            if use_rl and self.debug_rl_frontier:
+            if use_propagate_rl and self.debug_rl_frontier:
                 print(
                     "[RL][frontier] "
                     f"all={self._format_gate_list(self.D_Frontier)} "
@@ -757,7 +765,7 @@ class PODEM:
                 return None, None, None
 
             # Find the gate in the D frontier with the smallest CCb value
-            if use_rl and len(candidate_frontiers) > 1:
+            if use_propagate_rl and len(candidate_frontiers) > 1:
                 g = self.rl_agent.select_propagation_action(candidate_frontiers)
                 self.pending_propagation_step_idx = self.rl_agent.last_selected_step_idx
                 self.rl_agent.add_reward(self.rl_step_penalty)
@@ -765,7 +773,7 @@ class PODEM:
                 g = min(candidate_frontiers, key=lambda gate: gate.CCb)
                 self.pending_propagation_step_idx = None
 
-            if use_rl and self.debug_rl_frontier:
+            if use_propagate_rl and self.debug_rl_frontier:
                 print(f"[RL][frontier] selected={g.outputpin}")
 
             objective_gate = None
@@ -897,7 +905,12 @@ class PODEM:
 
         return target_gate, target_value
 
-    def advanced_PODEM(self, use_rl=False, allowed_frontiers=None):
+    def advanced_PODEM(
+        self,
+        use_backtrace_rl=False,
+        use_propagate_rl=False,
+        allowed_frontiers=None,
+    ):
         """
         Recursively attempts to find a test vector that satisfies all the primary outputs of the circuit.
 
@@ -914,7 +927,10 @@ class PODEM:
             objective_gate,
             objective_value,
             selected_frontier_gate,
-        ) = self.get_objective(use_rl=use_rl, allowed_frontiers=allowed_frontiers)
+        ) = self.get_objective(
+            use_propagate_rl=use_propagate_rl,
+            allowed_frontiers=allowed_frontiers,
+        )
 
         # If no objective gate is found, return False
         # It is not possible to find a test vector that uncovers the fault
@@ -922,7 +938,7 @@ class PODEM:
             return False
 
         # Backtrace to find the primary input that affects the objective gate
-        if use_rl:
+        if use_backtrace_rl:
             target_PI, target_PI_value = self.backtrace_rl(
                 objective_gate, objective_value
             )
@@ -936,13 +952,23 @@ class PODEM:
 
         # Imply the value to the target primary input
         self.imply(target_PI)
-
-        if use_rl and objective_gate is not None and objective_gate.value != D_Value.X:
+        if self.debug_backtrack:
+            print("target_PI, target_PI.val", target_PI.outputpin, target_PI.value)
+            
+        if (
+            use_backtrace_rl
+            and objective_gate is not None
+            and objective_gate.value != D_Value.X
+        ):
             self.active_backtrace_path.pop(objective_gate.outputpin, None)
 
         next_allowed_frontiers = None
 
-        if use_rl and self.rl_agent is not None and self.pending_propagation_step_idx is not None:
+        if (
+            use_propagate_rl
+            and self.rl_agent is not None
+            and self.pending_propagation_step_idx is not None
+        ):
             self.generate_d_frontier()
             if self.check_error_at_primary_outputs():
                 self.rl_agent.add_reward_to_step(
@@ -959,7 +985,7 @@ class PODEM:
                     self.pending_propagation_step_idx,
                     self.rl_propagation_blocked_penalty,
                 )
-            if use_rl and selected_frontier_gate is not None:
+            if use_propagate_rl and selected_frontier_gate is not None:
                 next_allowed_frontiers = self.get_next_branch_frontiers(
                     selected_frontier_gate
                 )
@@ -970,7 +996,7 @@ class PODEM:
                         f"next_branch={self._format_gate_list(next_allowed_frontiers)}"
                     )
             self.pending_propagation_step_idx = None
-        elif use_rl and selected_frontier_gate is not None:
+        elif use_propagate_rl and selected_frontier_gate is not None:
             self.generate_d_frontier()
             next_allowed_frontiers = self.get_next_branch_frontiers(
                 selected_frontier_gate
@@ -984,7 +1010,8 @@ class PODEM:
 
         # Recursively call advanced_PODEM
         if self.advanced_PODEM(
-            use_rl=use_rl,
+            use_backtrace_rl=use_backtrace_rl,
+            use_propagate_rl=use_propagate_rl,
             allowed_frontiers=next_allowed_frontiers,
         ):
             return True
@@ -993,22 +1020,31 @@ class PODEM:
         # after the first recursive branch fails.
         self.current_fault_backtracks += 1
         self.total_backtracks += 1
-        if use_rl and self.rl_agent is not None:
+        if use_backtrace_rl and self.rl_agent is not None:
             self.rl_agent.add_reward_to_step(
                 self.pending_backtrace_step_idx, self.rl_backtrack_penalty
             )
         target_PI_value = self.oppositeVal(target_PI_value)
         target_PI.value = target_PI_value
+        
         self.imply(target_PI)
 
-        if use_rl and self.debug_rl_frontier:
+        if self.debug_backtrack:
+            print("backtrack targetPI outputpin val", target_PI.outoutpin, target_PI.value)
+        if use_propagate_rl and self.debug_rl_frontier:
             print("[RL][frontier] backtrack_reset=all_frontiers")
 
         self.generate_d_frontier()
-        next_allowed_frontiers = self.get_next_branch_frontiers(
-            selected_frontier_gate
-        )
-        if self.advanced_PODEM(use_rl=use_rl, allowed_frontiers=next_allowed_frontiers):
+        next_allowed_frontiers = None
+        if use_propagate_rl and selected_frontier_gate is not None:
+            next_allowed_frontiers = self.get_next_branch_frontiers(
+                selected_frontier_gate
+            )
+        if self.advanced_PODEM(
+            use_backtrace_rl=use_backtrace_rl,
+            use_propagate_rl=use_propagate_rl,
+            allowed_frontiers=next_allowed_frontiers,
+        ):
             return True
 
         target_PI.value = D_Value.X
