@@ -784,7 +784,7 @@ class PODEM:
                 # Find the first input gate with X value
                 for input_gate in g.input_gates:
                     if self.debug_rl_frontier:
-                        print("input_gate.outputpin", input_gate.outputpin)    
+                        print("[RL][frontier_input] input_gate.outputpin", input_gate.outputpin)    
                     if input_gate.value == D_Value.X:
                         objective_gate = input_gate
                         objective_value = g.non_controlling_value
@@ -863,7 +863,7 @@ class PODEM:
             self.total_backtrace_steps += 1
 
             if self.debug_backtrace:
-                print("backtracegate, val", target_gate.outputpin, target_gate.value)
+                print("[rl][backtrace] backtracegate, val", target_gate.outputpin, target_gate.value)
 
             if target_gate.inversion_parity:
                 target_value = self.oppositeVal(target_value)
@@ -1037,7 +1037,7 @@ class PODEM:
         self.imply(target_PI)
 
         if self.debug_backtrack:
-            print("backtrack targetPI outputpin val", target_PI.outoutpin, target_PI.value)
+            print("[RL][backtrack] backtrack targetPI outputpin val", target_PI.outputpin, target_PI.value)
         if use_propagate_rl and self.debug_rl_frontier:
             print("[RL][frontier] backtrack_reset=all_frontiers")
 
