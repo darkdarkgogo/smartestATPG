@@ -778,17 +778,17 @@ class PODEM:
 
             objective_gate = None
             objective_value = None
-            if g.type in {"XOR", "XNOR"}:
-                objective_gate, objective_value = self.get_xor_propagation_objective(g)
-            else:
-                # Find the first input gate with X value
-                for input_gate in g.input_gates:
-                    if self.debug_rl_frontier:
-                        print("[RL][frontier_input] input_gate.outputpin", input_gate.outputpin)    
-                    if input_gate.value == D_Value.X:
-                        objective_gate = input_gate
-                        objective_value = g.non_controlling_value
-                        break
+            # if g.type in {"XOR", "XNOR"}:
+            #     objective_gate, objective_value = self.get_xor_propagation_objective(g)
+            # else:
+            # Find the first input gate with X value
+            for input_gate in g.input_gates:
+                if self.debug_rl_frontier:
+                    print("[RL][frontier_input] input_gate.outputpin", input_gate.outputpin)    
+                if input_gate.value == D_Value.X:
+                    objective_gate = input_gate
+                    objective_value = g.non_controlling_value
+                    break
 
         # Return the objective gate, its value, and the selected propagation gate
         return objective_gate, objective_value, g
@@ -832,11 +832,11 @@ class PODEM:
             if target_PI.inversion_parity:
                 target_PI_value = self.oppositeVal(target_PI_value)
 
-            if target_PI.type in {"XOR", "XNOR"} and len(target_PI.input_gates) == 2:
-                target_PI, target_PI_value = self.get_xor_xnor_backtrace_choice(
-                    target_PI, target_PI_value
-                )
-            elif self.check_imply_gate(target_PI, target_PI_value):
+            # if target_PI.type in {"XOR", "XNOR"} and len(target_PI.input_gates) == 2:
+            #     target_PI, target_PI_value = self.get_xor_xnor_backtrace_choice(
+            #         target_PI, target_PI_value
+            #     )
+            if self.check_imply_gate(target_PI, target_PI_value):
                 target_PI = self.get_hardest_to_satisfy_gate(
                     objective_gate, objective_value
                 )
@@ -868,47 +868,47 @@ class PODEM:
             if target_gate.inversion_parity:
                 target_value = self.oppositeVal(target_value)
 
-            if target_gate.type in {"XOR", "XNOR"} and len(target_gate.input_gates) == 2:
-                target_gate, target_value = self.get_xor_xnor_backtrace_choice(
-                    target_gate, target_value
-                )
-                if target_gate is None:
-                    break
-            else:
-                decision_gate = target_gate
-                candidate_gates = [
-                    gate for gate in target_gate.input_gates if gate.value == D_Value.X
-                ]
-                if not candidate_gates:
+            # if target_gate.type in {"XOR", "XNOR"} and len(target_gate.input_gates) == 2:
+            #     target_gate, target_value = self.get_xor_xnor_backtrace_choice(
+            #         target_gate, target_value
+            #     )
+            #     if target_gate is None:
+            #         break
+            # else:
+            decision_gate = target_gate
+            candidate_gates = [
+                gate for gate in target_gate.input_gates if gate.value == D_Value.X
+            ]
+            if not candidate_gates:
+                self.active_backtrace_path.pop(decision_gate.outputpin, None)
+                break
+
+            preferred_input_pin = self.active_backtrace_path.get(
+                decision_gate.outputpin
+            )
+            chosen_gate = None
+            if preferred_input_pin is not None:
+                if self.debug_backtrace:
+                    print("preferred input", preferred_input_pin)
+                for gate in candidate_gates:
+                    if gate.outputpin == preferred_input_pin:
+                        chosen_gate = gate
+                        break
+                if chosen_gate is None:
                     self.active_backtrace_path.pop(decision_gate.outputpin, None)
-                    break
 
-                preferred_input_pin = self.active_backtrace_path.get(
-                    decision_gate.outputpin
+            if chosen_gate is not None:
+                target_gate = chosen_gate
+            elif len(candidate_gates) == 1:
+                target_gate = candidate_gates[0]
+            else:
+                target_gate = self.rl_agent.select_backtrace_action(
+                    decision_gate, candidate_gates
                 )
-                chosen_gate = None
-                if preferred_input_pin is not None:
-                    if self.debug_backtrace:
-                        print("preferred input", preferred_input_pin)
-                    for gate in candidate_gates:
-                        if gate.outputpin == preferred_input_pin:
-                            chosen_gate = gate
-                            break
-                    if chosen_gate is None:
-                        self.active_backtrace_path.pop(decision_gate.outputpin, None)
+                self.pending_backtrace_step_idx = self.rl_agent.last_selected_step_idx
+                self.rl_agent.add_reward(self.rl_step_penalty)
 
-                if chosen_gate is not None:
-                    target_gate = chosen_gate
-                elif len(candidate_gates) == 1:
-                    target_gate = candidate_gates[0]
-                else:
-                    target_gate = self.rl_agent.select_backtrace_action(
-                        decision_gate, candidate_gates
-                    )
-                    self.pending_backtrace_step_idx = self.rl_agent.last_selected_step_idx
-                    self.rl_agent.add_reward(self.rl_step_penalty)
-
-                self.active_backtrace_path[decision_gate.outputpin] = target_gate.outputpin
+            self.active_backtrace_path[decision_gate.outputpin] = target_gate.outputpin
 
         return target_gate, target_value
 
