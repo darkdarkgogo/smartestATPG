@@ -72,6 +72,13 @@ def main():
         default=None,
         help="Checkpoint path for the fixed DeepGate gate embeddings used by RL mode.",
     )
+    parser.add_argument(
+        "--rl_mode",
+        type=str,
+        default="train",
+        choices=["train", "infer"],
+        help="Whether RL-guided PODEM should keep training or run inference only.",
+    )
 
     ## Parse arguments
     args = parser.parse_args()
@@ -81,6 +88,7 @@ def main():
     algorithm = args.algorithm
     rl_checkpoint = args.rl_checkpoint
     deepgate_checkpoint = args.deepgate_checkpoint
+    rl_mode = args.rl_mode
     if rl_checkpoint:
         rl_checkpoint = os.path.abspath(rl_checkpoint)
     if deepgate_checkpoint:
@@ -95,6 +103,7 @@ def main():
         output_file=output_file,
         rl_checkpoint_path=rl_checkpoint,
         deepgate_checkpoint_path=deepgate_checkpoint,
+        rl_mode=rl_mode,
     )
 
     # Start timing the PODEM computation

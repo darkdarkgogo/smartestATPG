@@ -34,6 +34,7 @@ class PODEM:
         output_file,
         rl_checkpoint_path=None,
         deepgate_checkpoint_path=None,
+        rl_mode="train",
     ):
         """
         Initializes a PODEM object.
@@ -76,12 +77,14 @@ class PODEM:
         self.rl_propagation_success_bonus = 0.05
         self.rl_checkpoint_path = rl_checkpoint_path
         self.deepgate_checkpoint_path = deepgate_checkpoint_path
+        self.rl_mode = rl_mode
         self.pending_propagation_step_idx = None
         self.pending_backtrace_step_idx = None
         self.active_backtrace_path = {}
         self.debug_rl_frontier = True
         self.debug_backtrack = True
         self.debug_backtrace = True
+
     def _format_gate_list(self, gates):
         if not gates:
             return "[]"
@@ -97,6 +100,7 @@ class PODEM:
         )
         self.rl_agent = RLGuidedPPOAgent(
             gate_embedding_dim=gate_embedding_dim,
+            training=(self.rl_mode == "train"),
         )
         if self.rl_checkpoint_path:
             try:
@@ -149,7 +153,8 @@ class PODEM:
                 f"[PODEM] Starting {algorithm} mode: "
                 f"total_faults={total_faults} "
                 f"backtrace_rl={use_backtrace_rl} "
-                f"propagate_rl={use_propagate_rl}"
+                f"propagate_rl={use_propagate_rl} "
+                f"rl_mode={self.rl_mode}"
             )
 
             for idx, fault in enumerate(self.circuit.faults):
@@ -177,7 +182,7 @@ class PODEM:
                 )
                 self.fault_gate.faulty = False
                 rl_update_metrics = None
-                if use_any_rl:
+                if use_any_rl and self.rl_mode == "train":
                     final_reward = (
                         self.rl_success_reward if ret else self.rl_failure_reward
                     ) - 0.05 * self.current_fault_backtracks
@@ -248,7 +253,7 @@ class PODEM:
             with open(self.output_file, "w") as f:
                 f.write(header_pin_names + "\n")
                 f.writelines(test_vectors)
-            if use_any_rl and self.rl_checkpoint_path:
+            if use_any_rl and self.rl_mode == "train" and self.rl_checkpoint_path:
                 self.rl_agent.save(self.rl_checkpoint_path)
             print(
                 f"[PODEM] Finished {algorithm} mode: "

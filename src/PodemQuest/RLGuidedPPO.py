@@ -119,12 +119,14 @@ class RLGuidedPPOAgent:
     def __init__(
         self,
         gate_embedding_dim,
+        training=True,
         lr_actor=3e-4,
         lr_critic=1e-3,
         gamma=0.99,
         k_epochs=8,
         eps_clip=0.2,
     ):
+        self.training = training
         self.gamma = gamma
         self.k_epochs = k_epochs
         self.eps_clip = eps_clip
@@ -159,64 +161,82 @@ class RLGuidedPPOAgent:
     def select_backtrace_action(self, objective_gate, candidate_gates):
         objective_embedding = self._gate_embedding(objective_gate)
         candidate_embeddings = [self._gate_embedding(gate) for gate in candidate_gates]
-        logits, state_value = self.policy_old.backtrace_logits(
-            objective_embedding,
-            candidate_embeddings,
-        )
-        dist = Categorical(logits=logits)
-        action = dist.sample()
-        logprob = dist.log_prob(action)
-        self.buffer.steps.append(
-            DecisionStep(
-                mode="backtrace",
-                state_embedding=objective_embedding.detach().cpu(),
-                candidate_embeddings=[embedding.detach().cpu() for embedding in candidate_embeddings],
-                action=int(action.item()),
-                logprob=logprob.detach(),
-                state_value=state_value.detach(),
+        with torch.no_grad():
+            logits, state_value = self.policy_old.backtrace_logits(
+                objective_embedding,
+                candidate_embeddings,
             )
-        )
-        self.last_selected_step_idx = len(self.buffer.steps) - 1
-        self.last_selected_mode = "backtrace"
+            dist = Categorical(logits=logits)
+            action = dist.sample()
+            logprob = dist.log_prob(action)
+        if self.training:
+            self.buffer.steps.append(
+                DecisionStep(
+                    mode="backtrace",
+                    state_embedding=objective_embedding.detach().cpu(),
+                    candidate_embeddings=[embedding.detach().cpu() for embedding in candidate_embeddings],
+                    action=int(action.item()),
+                    logprob=logprob.detach(),
+                    state_value=state_value.detach(),
+                )
+            )
+            self.last_selected_step_idx = len(self.buffer.steps) - 1
+            self.last_selected_mode = "backtrace"
+        else:
+            self.last_selected_step_idx = None
+            self.last_selected_mode = None
         return candidate_gates[int(action.item())]
 
     def select_propagation_action(self, frontier_gates):
         candidate_embeddings = [self._gate_embedding(gate) for gate in frontier_gates]
-        logits, state_value = self.policy_old.propagation_logits(candidate_embeddings)
-        dist = Categorical(logits=logits)
-        action = dist.sample()
-        logprob = dist.log_prob(action)
-        self.buffer.steps.append(
-            DecisionStep(
-                mode="propagation",
-                state_embedding=None,
-                candidate_embeddings=[embedding.detach().cpu() for embedding in candidate_embeddings],
-                action=int(action.item()),
-                logprob=logprob.detach(),
-                state_value=state_value.detach(),
+        with torch.no_grad():
+            logits, state_value = self.policy_old.propagation_logits(candidate_embeddings)
+            dist = Categorical(logits=logits)
+            action = dist.sample()
+            logprob = dist.log_prob(action)
+        if self.training:
+            self.buffer.steps.append(
+                DecisionStep(
+                    mode="propagation",
+                    state_embedding=None,
+                    candidate_embeddings=[embedding.detach().cpu() for embedding in candidate_embeddings],
+                    action=int(action.item()),
+                    logprob=logprob.detach(),
+                    state_value=state_value.detach(),
+                )
             )
-        )
-        self.last_selected_step_idx = len(self.buffer.steps) - 1
-        self.last_selected_mode = "propagation"
+            self.last_selected_step_idx = len(self.buffer.steps) - 1
+            self.last_selected_mode = "propagation"
+        else:
+            self.last_selected_step_idx = None
+            self.last_selected_mode = None
         return frontier_gates[int(action.item())]
 
     def add_reward(self, reward):
+        if not self.training:
+            return
         if self.buffer.steps:
             self.buffer.steps[-1].reward += reward
 
     def add_reward_to_step(self, step_idx, reward):
+        if not self.training:
+            return
         if step_idx is None:
             return
         if 0 <= step_idx < len(self.buffer.steps):
             self.buffer.steps[step_idx].reward += reward
 
     def finish_episode(self, final_reward):
+        if not self.training:
+            return
         if not self.buffer.steps:
             return
         self.buffer.steps[-1].reward += final_reward
         self.buffer.steps[-1].is_terminal = True
 
     def update(self):
+        if not self.training:
+            return None
         if not self.buffer.steps:
             return None
 
@@ -291,6 +311,8 @@ class RLGuidedPPOAgent:
         return metrics
 
     def save(self, checkpoint_path):
+        if not self.training:
+            return
         torch.save(self.policy_old.state_dict(), checkpoint_path)
 
     def load(self, checkpoint_path):
