@@ -4,12 +4,12 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONPATH="${PROJECT_DIR}/src:${PROJECT_DIR}/vendor/deepgate_recgnn_extractor:${PYTHONPATH:-}"
 
-INPUT_BENCH="${1:-${PROJECT_DIR}/test/03_c17.bench}"
-OUTPUT_FILE="${2:-${PROJECT_DIR}/out_patterns.txt}"
-REPORT_FILE="${3:-${PROJECT_DIR}/out_report.txt}"
-FAULT_FILE="${4:-}"
-BACKTRACK_THRESHOLD="${5:-}"
-HARD_FAULT_FILE="${6:-}"
+FAULT_FILE="${1:-}"
+BACKTRACK_THRESHOLD="${2:-}"
+HARD_FAULT_FILE="${3:-}"
+INPUT_BENCH="${4:-${PROJECT_DIR}/test/03_c17.bench}"
+OUTPUT_FILE="${5:-${PROJECT_DIR}/out_patterns.txt}"
+REPORT_FILE="${6:-${PROJECT_DIR}/out_report.txt}"
 
 mkdir -p "$(dirname "${OUTPUT_FILE}")"
 mkdir -p "$(dirname "${REPORT_FILE}")"
