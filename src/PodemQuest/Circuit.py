@@ -25,7 +25,7 @@ class Circuit:
 
     index_id = 0
 
-    def __init__(self, filename):
+    def __init__(self, filename, fault_file=None):
         """
         Initializes a Circuit object with default attributes.
 
@@ -56,8 +56,10 @@ class Circuit:
         self.faults = []
 
         self.parse_circuit_file(filename)
-        # circuit.parse_fault_file(fault_file)
-        self.generate_fault_vector()
+        if fault_file:
+            self.parse_fault_file(fault_file)
+        else:
+            self.generate_fault_vector()
 
         return
 
@@ -245,6 +247,7 @@ class Circuit:
         Returns:
             None
         """
+        self.faults = []
         # Open the fault file
         with open(fault_file, "r") as file:
             # Read all the lines from the file

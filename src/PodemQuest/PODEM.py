@@ -35,6 +35,8 @@ class PODEM:
         rl_checkpoint_path=None,
         deepgate_checkpoint_path=None,
         rl_mode="train",
+        backtrack_threshold=None,
+        hard_fault_file=None,
     ):
         """
         Initializes a PODEM object.
@@ -78,6 +80,9 @@ class PODEM:
         self.rl_checkpoint_path = rl_checkpoint_path
         self.deepgate_checkpoint_path = deepgate_checkpoint_path
         self.rl_mode = rl_mode
+        self.backtrack_threshold = backtrack_threshold
+        self.hard_fault_file = hard_fault_file
+        self.hard_faults = []
         self.pending_propagation_step_idx = None
         self.pending_backtrace_step_idx = None
         self.active_backtrace_path = {}
@@ -127,6 +132,7 @@ class PODEM:
         self.total_backtrace_steps = 0
         self.current_fault_backtrace_steps = 0
         self.per_fault_metrics = []
+        self.hard_faults = []
         if algorithm == "basic":
             for fault in self.circuit.faults:
                 self.init_PODEM()
@@ -212,6 +218,11 @@ class PODEM:
                         "detected": ret,
                     }
                 )
+                if (
+                    self.backtrack_threshold is not None
+                    and self.current_fault_backtracks > self.backtrack_threshold
+                ):
+                    self.hard_faults.append(fault)
                 if ret == True:
                     self.uncovered_faults += 1
                     success_vector = self.ret_success_vector()  # Get the test vector
@@ -253,6 +264,11 @@ class PODEM:
             with open(self.output_file, "w") as f:
                 f.write(header_pin_names + "\n")
                 f.writelines(test_vectors)
+            if self.hard_fault_file and self.backtrack_threshold is not None:
+                with open(self.hard_fault_file, "w") as f:
+                    for fault_site, stuck_at in self.hard_faults:
+                        f.write(f"{fault_site}\n")
+                        f.write(f"{stuck_at}\n")
             if use_any_rl and self.rl_mode == "train" and self.rl_checkpoint_path:
                 self.rl_agent.save(self.rl_checkpoint_path)
             print(

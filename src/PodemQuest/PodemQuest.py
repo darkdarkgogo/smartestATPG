@@ -53,6 +53,13 @@ def main():
         default=None,
     )
     parser.add_argument(
+        "-f",
+        "--fault_file",
+        type=str,
+        default=None,
+        help="Optional fault list file. If provided, only these faults are used.",
+    )
+    parser.add_argument(
         "-a",
         "--algorithm",
         type=str,
@@ -79,23 +86,40 @@ def main():
         choices=["train", "infer"],
         help="Whether RL-guided PODEM should keep training or run inference only.",
     )
+    parser.add_argument(
+        "--backtrack_threshold",
+        type=int,
+        default=None,
+        help="Optional backtrack threshold used to export hard faults.",
+    )
+    parser.add_argument(
+        "--hard_fault_file",
+        type=str,
+        default=None,
+        help="Optional output file for faults whose backtracks exceed the threshold.",
+    )
 
     ## Parse arguments
     args = parser.parse_args()
     input_file = args.input_file
     output_file = args.output_file
     report_file = args.report_file
+    fault_file = args.fault_file
     algorithm = args.algorithm
     rl_checkpoint = args.rl_checkpoint
     deepgate_checkpoint = args.deepgate_checkpoint
     rl_mode = args.rl_mode
+    backtrack_threshold = args.backtrack_threshold
+    hard_fault_file = args.hard_fault_file
     if rl_checkpoint:
         rl_checkpoint = os.path.abspath(rl_checkpoint)
     if deepgate_checkpoint:
         deepgate_checkpoint = os.path.abspath(deepgate_checkpoint)
+    if hard_fault_file:
+        hard_fault_file = os.path.abspath(hard_fault_file)
 
     # Create Circuit object from the input file
-    circuit = Circuit(input_file)
+    circuit = Circuit(input_file, fault_file=fault_file)
 
     # Create PODEM agent and pass the circuit
     podem_agent = PODEM(
@@ -104,6 +128,8 @@ def main():
         rl_checkpoint_path=rl_checkpoint,
         deepgate_checkpoint_path=deepgate_checkpoint,
         rl_mode=rl_mode,
+        backtrack_threshold=backtrack_threshold,
+        hard_fault_file=hard_fault_file,
     )
 
     # Start timing the PODEM computation
