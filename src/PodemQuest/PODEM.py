@@ -804,7 +804,7 @@ class PODEM:
             # else:
             # Find the first input gate with X value
             for input_gate in g.input_gates:
-                if self.debug_rl_frontier:
+                if use_propagate_rl and self.debug_rl_frontier:
                     print("[RL][frontier_input] input_gate.outputpin", input_gate.outputpin)    
                 if input_gate.value == D_Value.X:
                     objective_gate = input_gate
@@ -981,7 +981,7 @@ class PODEM:
         # Imply the value to the target primary input
         self.imply(target_PI)
         if self.debug_backtrack:
-            print("target_PI, target_PI.val", target_PI.outputpin, target_PI.value)
+            print("[imply PI]target_PI, target_PI.val", target_PI.outputpin, target_PI.value)
 
         if (
             use_backtrace_rl
@@ -1058,9 +1058,9 @@ class PODEM:
         self.imply(target_PI)
 
         if self.debug_backtrack:
-            print("[RL][backtrack] backtrack targetPI outputpin val", target_PI.outputpin, target_PI.value)
+            print("[backtrack] backtrack targetPI outputpin val", target_PI.outputpin, target_PI.value)
         if use_propagate_rl and self.debug_rl_frontier:
-            print("[RL][frontier] backtrack_reset=all_frontiers")
+            print("[frontier] backtrack_reset=all_frontiers")
 
         self.generate_d_frontier()
         next_allowed_frontiers = None
