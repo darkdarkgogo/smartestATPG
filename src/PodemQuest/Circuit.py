@@ -326,9 +326,9 @@ class Circuit:
             None
         """
         # Iterate over all gates in the circuit
-        # for gate in self.gates.values():
-        #     # For each gate, add two tuples to the fault vector: one with the gate's output pin and a value of 0, and one with the gate's output pin and a value of 1
-        #     self.faults.append((gate.outputpin, 0))
-        #     self.faults.append((gate.outputpin, 1))
-        self.faults.append(("259", 1))
+        for gate in self.gates.values():
+            # For each gate, add two tuples to the fault vector: one with the gate's output pin and a value of 0, and one with the gate's output pin and a value of 1
+            self.faults.append((gate.outputpin, 0))
+            self.faults.append((gate.outputpin, 1))
+        # self.faults.append(("259", 1))
         return
