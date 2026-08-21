@@ -434,32 +434,32 @@ class Gate:
         self.CC1 = res
 
     def calculate_CCb(self):
-        res = -1
-        CCb_output = 0
-        if self.output_gates:
-            CCb_output = min(g.CCb for g in self.output_gates)
-        if self.type == "AND":
-            res = CCb_output + sum(g.CC1 for g in self.input_gates) + 1
-        elif self.type == "NAND":
-            res = CCb_output + sum(g.CC1 for g in self.input_gates) + 1
-        elif self.type == "OR":
-            res = CCb_output + sum(g.CC0 for g in self.input_gates) + 1
-        elif self.type == "NOR":
-            res = CCb_output + sum(g.CC0 for g in self.input_gates) + 1
-        elif self.type == "XOR":  # todo: support XOR
-            pass
-        elif self.type == "XNOR":  # todo: support XNOR
-            pass
-        elif self.type == "NOT":
-            res = CCb_output + 1
-        elif self.type == "BUFF" or self.type == "BUF":
-            res = CCb_output + 1
-        elif self.type == "input_pin":
-            res = CCb_output
-        elif self.type == "output_pin":
-            res = 0
+        if self.type == "output_pin":
+            self.CCb = 0
+            return
 
-        self.CCb = res
+        candidates = []
+        for output_gate in self.output_gates:
+            if output_gate.type == "output_pin":
+                candidates.append(0)
+            elif output_gate.type in {"AND", "NAND"}:
+                side_inputs = [
+                    gate.CC1
+                    for gate in output_gate.input_gates
+                    if gate is not self
+                ]
+                candidates.append(output_gate.CCb + sum(side_inputs) + 1)
+            elif output_gate.type in {"OR", "NOR"}:
+                side_inputs = [
+                    gate.CC0
+                    for gate in output_gate.input_gates
+                    if gate is not self
+                ]
+                candidates.append(output_gate.CCb + sum(side_inputs) + 1)
+            elif output_gate.type in {"NOT", "BUFF", "BUF"}:
+                candidates.append(output_gate.CCb + 1)
+
+        self.CCb = min(candidates) if candidates else float("inf")
 
     def check_controllable_value(self, value):
         ret = False

@@ -127,6 +127,9 @@ class PODEM:
         """
 
         self.circuit.calculate_SCOAP()
+        self.uncovered_faults = 0
+        self.failures = 0
+        self.fault_coverage = 0
         self.total_backtracks = 0
         self.current_fault_backtracks = 0
         self.total_backtrace_steps = 0
@@ -803,17 +806,12 @@ class PODEM:
 
             if self.check_imply_gate(target_PI, target_PI_value):
                 target_PI = self.get_hardest_to_satisfy_gate(
-                    objective_gate, objective_value
+                    target_PI, target_PI_value
                 )
             else:
                 target_PI = self.get_easiest_to_satisfy_gate(
-                    objective_gate, objective_value
+                    target_PI, target_PI_value
                 )
-
-            # Recursively call the function to traverse backward
-            target_PI, target_PI_value = self.backtrace_advanced(
-                target_PI, target_PI_value
-            )
 
         # Return the target primary input gate and value
         return target_PI, target_PI_value

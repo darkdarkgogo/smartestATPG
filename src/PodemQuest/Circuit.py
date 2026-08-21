@@ -86,8 +86,8 @@ class Circuit:
             for line in lines:
                 line = line.strip()
 
-                # Check if the line starts with a comment
-                if line.startswith("#"):
+                # Ignore blank lines and comments in BENCH input files.
+                if not line or line.startswith("#"):
                     continue
 
                 # Check if the line matches an input gate pattern
@@ -290,6 +290,8 @@ class Circuit:
         return
 
     def calculate_SCOAP_observability(self):
+        for gate in self.gates.values():
+            gate.CCb = float("inf")
         for po in self.primary_output_gates:
             self._SCOAP_observability_recursive(po)
         return

@@ -1,3 +1,5 @@
+# ISCAS-85 benchmark: c7552
+# Lines beginning with # are comments.
 INPUT(G1)
 INPUT(G2)
 INPUT(G3)
