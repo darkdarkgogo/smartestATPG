@@ -685,55 +685,6 @@ class PODEM:
 
         return next_frontiers
 
-    def get_xor_propagation_objective(self, gate):
-        """
-        Build a propagation objective for XOR/XNOR gates.
-
-        For 2-input XOR/XNOR propagation we use a fixed heuristic on the
-        off-path input: try 0 first, then rely on the normal PI backtrack
-        path to try 1 if needed.
-        """
-        x_inputs = [input_gate for input_gate in gate.input_gates if input_gate.value == D_Value.X]
-        if not x_inputs:
-            return None, None
-        return x_inputs[0], D_Value.ZERO
-
-    def _is_one_like_value(self, value):
-        return value == D_Value.ONE or value == D_Value.D
-
-    def get_xor_xnor_backtrace_choice(self, gate, objective_value):
-        """
-        Choose the next backtrace input/value for a 2-input XOR/XNOR gate.
-
-        Heuristic:
-        - if the sibling input is known, derive the current X input directly
-        - if the sibling input is still X, try the first canonical assignment
-          and let normal PI backtrack explore the alternate assignment later
-        """
-        candidate_gates = [input_gate for input_gate in gate.input_gates if input_gate.value == D_Value.X]
-        if not candidate_gates:
-            return None, None
-
-        current_gate = candidate_gates[0]
-        sibling_gate = None
-        for input_gate in gate.input_gates:
-            if input_gate.id != current_gate.id:
-                sibling_gate = input_gate
-                break
-
-        if sibling_gate is not None and sibling_gate.value != D_Value.X:
-            sibling_is_one_like = self._is_one_like_value(sibling_gate.value)
-            if gate.type == "XOR":
-                if sibling_is_one_like:
-                    return current_gate, self.oppositeVal(objective_value)
-                return current_gate, objective_value
-            if gate.type == "XNOR":
-                if sibling_is_one_like:
-                    return current_gate, objective_value
-                return current_gate, self.oppositeVal(objective_value)
-
-        return current_gate, objective_value
-
     def get_objective(self, use_propagate_rl=False, allowed_frontiers=None):
         """
         This method determines the objective gate and its value based on the current state of the circuit.
@@ -799,9 +750,6 @@ class PODEM:
 
             objective_gate = None
             objective_value = None
-            # if g.type in {"XOR", "XNOR"}:
-            #     objective_gate, objective_value = self.get_xor_propagation_objective(g)
-            # else:
             # Find the first input gate with X value
             for input_gate in g.input_gates:
                 if use_propagate_rl and self.debug_rl_frontier:
@@ -853,10 +801,6 @@ class PODEM:
             if target_PI.inversion_parity:
                 target_PI_value = self.oppositeVal(target_PI_value)
 
-            # if target_PI.type in {"XOR", "XNOR"} and len(target_PI.input_gates) == 2:
-            #     target_PI, target_PI_value = self.get_xor_xnor_backtrace_choice(
-            #         target_PI, target_PI_value
-            #     )
             if self.check_imply_gate(target_PI, target_PI_value):
                 target_PI = self.get_hardest_to_satisfy_gate(
                     objective_gate, objective_value
@@ -889,13 +833,6 @@ class PODEM:
             if target_gate.inversion_parity:
                 target_value = self.oppositeVal(target_value)
 
-            # if target_gate.type in {"XOR", "XNOR"} and len(target_gate.input_gates) == 2:
-            #     target_gate, target_value = self.get_xor_xnor_backtrace_choice(
-            #         target_gate, target_value
-            #     )
-            #     if target_gate is None:
-            #         break
-            # else:
             decision_gate = target_gate
             candidate_gates = [
                 gate for gate in target_gate.input_gates if gate.value == D_Value.X
